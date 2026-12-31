@@ -33,6 +33,10 @@ svg{width:100%;height:auto}svg text{fill:var(--mute);font-size:11px}
 <select id="day" aria-label="Trainingstag"></select>
 <input id="date" type="date" class="full" aria-label="Datum">
 <div id="ex"></div>
+<section><h2>Übung hinzufügen</h2>
+<input id="nn" class="full" placeholder="Name der Übung" aria-label="Name der Übung" style="background:var(--bg)">
+<div style="display:flex;gap:6px"><input id="ns" type="number" min="1" value="3" aria-label="Sätze" style="width:30%;background:var(--bg)"><input id="nr" value="8–12" aria-label="Wiederholungsbereich" style="width:30%;background:var(--bg)"><button id="add" style="flex:1">Hinzufügen</button></div></section>
+<button id="plan" class="full">Plan speichern</button>
 <button id="save" class="primary full" disabled>Training speichern</button>
 </div>
 <div id="prog" hidden>
@@ -57,8 +61,20 @@ const de=d=>d.split("-").reverse().join(".");
 let S=[],col=null,ready=false,dirty=false;
 const now=new Date();
 $("date").value=new Date(now-now.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
+const PLAN={};for(const d in P)PLAN[d]=P[d].split(",").map(x=>{const [n,s,r]=x.split(":");return{n,s:+s,r}});
+Object.assign(PLAN,load("plan",{}));
+let ARCH=load("arch",[]);
+const planNames=()=>[...new Set(Object.values(PLAN).flat().map(x=>x.n))];
 Object.keys(P).forEach(d=>$("day").add(new Option(d)));
-[...new Set(Object.values(P).flatMap(s=>s.split(",").map(x=>x.split(":")[0])))].forEach(n=>$("pick").add(new Option(n)));
+function picker(){
+ const sel=$("pick").value,logged=[...new Set(S.flatMap(s=>Object.keys(s.ex)))];
+ const active=[...new Set([...planNames(),...logged.filter(n=>!ARCH.includes(n))])];
+ $("pick").textContent="";
+ for(const [label,list] of [["Aktuell",active],["Archiviert",logged.filter(n=>ARCH.includes(n)&&!active.includes(n))]]){
+  if(!list.length)continue;const g=el("optgroup");g.label=label;list.forEach(n=>g.append(new Option(n)));$("pick").append(g)}
+ if([...$("pick").options].some(o=>o.value==sel))$("pick").value=sel;
+}
 const key=()=>$("date").value+"_"+$("day").value;
 
 function addRow(box,s={}){
@@ -67,20 +83,42 @@ function addRow(box,s={}){
  const x=el("button","×");x.ariaLabel="Satz löschen";x.onclick=()=>{r.remove();dirty=true;box.querySelectorAll(".row span").forEach((n,i)=>n.textContent=i+1)};
  r.append(x);box.insertBefore(r,box.lastChild);
 }
+function card({n:name,s:n,r:range},cur){
+ const box=el("section");box.dataset.n=name;box.dataset.r=range;
+ box.append(el("h2",name),el("small",n+" Sätze, "+range+" Wdh."));
+ const last=S.filter(s=>s.date<$("date").value&&s.ex[name]).pop();
+ if(last)box.append(el("small","Zuletzt: "+last.ex[name].map(s=>fmt(s.w)+" kg × "+s.r).join(", ")));
+ const add=el("button","Satz hinzufügen"),del=el("button","Übung entfernen");
+ add.style.margin="8px 8px 0 0";del.style.color="var(--red)";
+ add.onclick=()=>addRow(box);del.onclick=()=>{box.remove();dirty=true};
+ const foot=el("div");foot.append(add,del);box.append(foot);
+ const have=cur?.ex[name]||[];
+ for(let i=0;i<(have.length||n);i++)addRow(box,have[i]);
+ $("ex").append(box);
+}
 function form(){
  dirty=false;$("ex").textContent="";
- const cur=S.find(s=>s.id==key());
- for(const item of P[$("day").value].split(",")){
-  const [name,n,range]=item.split(":"),box=el("section");box.dataset.n=name;
-  box.append(el("h2",name),el("small",n+" Sätze, "+range+" Wdh."));
-  const last=S.filter(s=>s.date<$("date").value&&s.ex[name]).pop();
-  if(last)box.append(el("small","Zuletzt: "+last.ex[name].map(s=>fmt(s.w)+" kg × "+s.r).join(", ")));
-  const add=el("button","Satz hinzufügen");box.append(add);add.style.marginTop="8px";add.onclick=()=>addRow(box);
-  const have=cur?.ex[name]||[];
-  for(let i=0;i<(have.length||+n);i++)addRow(box,have[i]);
-  $("ex").append(box);
- }
+ const cur=S.find(s=>s.id==key()),list=[...PLAN[$("day").value]];
+ for(const n in cur?.ex||{})if(!list.some(x=>x.n==n))list.push({n,s:cur.ex[n].length,r:"8–12"});
+ list.forEach(x=>card(x,cur));
 }
+$("add").onclick=()=>{
+ let n=$("nn").value.trim();if(!n)return;
+ n=[...planNames(),...ARCH].find(x=>x.toLowerCase()==n.toLowerCase())||n;
+ if([...$("ex").children].some(b=>b.dataset.n==n)){$("msg").textContent="Diese Übung ist schon im Training.";$("msg").scrollIntoView();return}
+ card({n,s:Math.max(1,+$("ns").value||3),r:$("nr").value.trim()||"8–12"});
+ $("nn").value="";dirty=true;
+};
+$("plan").onclick=()=>{
+ const day=$("day").value,old=PLAN[day];
+ const list=[...$("ex").children].map(b=>({n:b.dataset.n,s:b.querySelectorAll(".row").length||1,r:b.dataset.r}));
+ const next={...PLAN,[day]:list},used=Object.values(next).flat().map(x=>x.n);
+ const arch=[...new Set([...ARCH,...old.map(x=>x.n)])].filter(n=>!used.includes(n));
+ try{localStorage.setItem("plan",JSON.stringify(next));localStorage.setItem("arch",JSON.stringify(arch));
+  PLAN[day]=list;ARCH=arch;picker();progress();$("msg").textContent="Plan für "+day+" gespeichert."}
+ catch(e){$("msg").textContent="Plan konnte nicht gespeichert werden."}
+ $("msg").scrollIntoView();
+};
 function stats(sets){return{e:Math.max(...sets.map(s=>s.w*(1+s.r/30))),v:sets.reduce((a,s)=>a+s.w*s.r,0),m:Math.max(...sets.map(s=>s.w)),r:sets.reduce((a,s)=>a+s.r,0)}}
 function progress(){
  const name=$("pick").value,m=$("metric").value;
@@ -109,7 +147,7 @@ function history(){
  }
 }
 function store(a){localStorage.setItem("log",JSON.stringify(a))}
-function render(){S.sort((a,b)=>a.id.localeCompare(b.id));if(!dirty)form();progress();history()}
+function render(){S.sort((a,b)=>a.id.localeCompare(b.id));if(!dirty)form();picker();progress();history()}
 $("day").onchange=$("date").onchange=form;
 $("pick").onchange=$("metric").onchange=progress;
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{for(const t of ["log","prog","hist"])$(t).hidden=t!=b.dataset.t;document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x==b));$("msg").textContent=ready?"":"Lade Daten …"});
