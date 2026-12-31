@@ -47,9 +47,9 @@ svg{width:100%;height:auto}svg text{fill:var(--mute);font-size:11px}
 </div>
 <div id="hist" hidden></div>
 <div id="body" hidden>
-<section><h2>Tageswerte</h2><input id="bd" type="date" class="full" aria-label="Datum"><div class="kpis"><label><small>Gewicht (kg)</small><input id="b_w" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Kalorien (kcal)</small><input id="b_k" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Protein (g)</small><input id="b_p" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Kohlenhydrate (g)</small><input id="b_c" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Fett (g)</small><input id="b_f" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Flüssigkeit (l)</small><input id="b_l" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label></div><button id="bsave" class="primary full">Tageswerte speichern</button></section>
+<section><h2>Tageswerte</h2><input id="bd" type="date" class="full" aria-label="Datum"><div class="kpis"><label><small>Gewicht (kg)</small><input id="b_w" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Kalorien (kcal)</small><input id="b_k" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Protein (g)</small><input id="b_p" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Kohlenhydrate (g)</small><input id="b_c" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Fett (g)</small><input id="b_f" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label></div><button id="bsave" class="primary full">Tageswerte speichern</button></section>
 <section><h2>Erhaltungskalorien</h2><div class="kpis"><label><small>Von</small><input id="von" type="date" style="width:100%"></label><label><small>Bis</small><input id="bis" type="date" style="width:100%"></label></div><div id="tdee"></div></section>
-<select id="bm" aria-label="Messwert"><option value="w">Gewicht (kg)</option><option value="k">Kalorien (kcal)</option><option value="p">Protein (g)</option><option value="c">Kohlenhydrate (g)</option><option value="f">Fett (g)</option><option value="l">Flüssigkeit (l)</option></select><section id="bchart"></section>
+<select id="bm" aria-label="Messwert"><option value="w">Gewicht (kg)</option><option value="k">Kalorien (kcal)</option><option value="p">Protein (g)</option><option value="c">Kohlenhydrate (g)</option><option value="f">Fett (g)</option></select><section id="bchart"></section>
 </div>
 </main>
 <script>
@@ -171,7 +171,7 @@ $("save").onclick=async()=>{
  $("msg").scrollIntoView();
 };
 const day=d=>Date.parse(d)/864e5;
-const KEYS=["w","k","p","c","f","l"];
+const KEYS=["w","k","p","c","f"];
 let B={};try{B=JSON.parse(localStorage.getItem("body"))||{}}catch(e){}
 const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
 function estimate(B,von,bis){
