@@ -27,7 +27,7 @@ small{color:var(--mute);display:block}
 svg{width:100%;height:auto}svg text{fill:var(--mute);font-size:11px}
 </style></head><body><main>
 <h1>Trainingstagebuch</h1>
-<nav><button data-t="log" class="on">Eintragen</button><button data-t="prog">Progress</button><button data-t="hist">Verlauf</button></nav>
+<nav><button data-t="log" class="on">Eintragen</button><button data-t="prog">Progress</button><button data-t="hist">Verlauf</button><button data-t="body">Körper</button></nav>
 <small id="msg">Lade Daten …</small>
 <div id="log">
 <select id="day" aria-label="Trainingstag"></select>
@@ -46,6 +46,11 @@ svg{width:100%;height:auto}svg text{fill:var(--mute);font-size:11px}
 <section id="chart"></section>
 </div>
 <div id="hist" hidden></div>
+<div id="body" hidden>
+<section><h2>Tageswerte</h2><input id="bd" type="date" class="full" aria-label="Datum"><div class="kpis"><label><small>Gewicht (kg)</small><input id="b_w" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Kalorien (kcal)</small><input id="b_k" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Protein (g)</small><input id="b_p" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Kohlenhydrate (g)</small><input id="b_c" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Fett (g)</small><input id="b_f" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label><label><small>Flüssigkeit (l)</small><input id="b_l" type="number" step="any" min="0" inputmode="decimal" style="width:100%;background:var(--bg)"></label></div><button id="bsave" class="primary full">Tageswerte speichern</button></section>
+<section><h2>Erhaltungskalorien</h2><div class="kpis"><label><small>Von</small><input id="von" type="date" style="width:100%"></label><label><small>Bis</small><input id="bis" type="date" style="width:100%"></label></div><div id="tdee"></div></section>
+<select id="bm" aria-label="Messwert"><option value="w">Gewicht (kg)</option><option value="k">Kalorien (kcal)</option><option value="p">Protein (g)</option><option value="c">Kohlenhydrate (g)</option><option value="f">Fett (g)</option><option value="l">Flüssigkeit (l)</option></select><section id="bchart"></section>
+</div>
 </main>
 <script>
 const P={
@@ -150,7 +155,7 @@ function store(a){localStorage.setItem("log",JSON.stringify(a))}
 function render(){S.sort((a,b)=>a.id.localeCompare(b.id));if(!dirty)form();picker();progress();history()}
 $("day").onchange=$("date").onchange=form;
 $("pick").onchange=$("metric").onchange=progress;
-document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{for(const t of ["log","prog","hist"])$(t).hidden=t!=b.dataset.t;document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x==b));$("msg").textContent=ready?"":"Lade Daten …"});
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{for(const t of ["log","prog","hist","body"])$(t).hidden=t!=b.dataset.t;document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x==b));$("msg").textContent=ready?"":"Lade Daten …"});
 $("save").onclick=async()=>{
  const ex={};
  for(const box of $("ex").children){
@@ -165,6 +170,46 @@ $("save").onclick=async()=>{
  catch(e){$("msg").textContent="Speichern fehlgeschlagen. Bitte erneut versuchen."}
  $("msg").scrollIntoView();
 };
+const day=d=>Date.parse(d)/864e5;
+const KEYS=["w","k","p","c","f","l"];
+let B={};try{B=JSON.parse(localStorage.getItem("body"))||{}}catch(e){}
+const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+function estimate(B,von,bis){
+ const d=Object.keys(B).filter(x=>x>=von&&x<=bis).sort();
+ const wd=d.filter(x=>B[x].w!=null),kd=d.filter(x=>B[x].k!=null);
+ if(wd.length<10||kd.length<10||day(wd.at(-1))-day(wd[0])<13)return{wn:wd.length,kn:kd.length};
+ const carbs=d.filter(x=>B[x].c!=null),cref=carbs.length?mean(carbs.map(x=>B[x].c)):0;
+ const water=x=>{const c=carbs.filter(y=>day(x)-day(y)>=1&&day(x)-day(y)<=3).map(y=>B[y].c);
+  return c.length?Math.max(-400,Math.min(400,mean(c)-cref))*4/1000:0};
+ const xs=wd.map(day),ys=wd.map(x=>B[x].w-water(x)),mx=mean(xs),my=mean(ys);
+ const slope=xs.reduce((a,x,i)=>a+(x-mx)*(ys[i]-my),0)/xs.reduce((a,x)=>a+(x-mx)**2,0);
+ const kcal=mean(kd.map(x=>B[x].k));
+ return{wn:wd.length,kn:kd.length,kcal,slope,tdee:kcal-slope*7700};
+}
+function body(){
+ const e=estimate(B,$("von").value,$("bis").value),t=$("tdee");t.textContent="";
+ if(e.tdee==null)t.append(el("small","Nötig sind mindestens 14 Tage mit je 10 Einträgen für Gewicht und Kalorien. Im Zeitraum: "+e.wn+" × Gewicht, "+e.kn+" × Kalorien."));
+ else t.append(el("div",Math.round(e.tdee)+" kcal/Tag","big"),el("small","Ø Zufuhr: "+Math.round(e.kcal)+" kcal. Gewichtstrend: "+fmt(e.slope*7)+" kg/Woche."));
+ t.append(el("small","Schätzung: Ø Zufuhr − Gewichtstrend × 7700 kcal/kg. Das Gewicht wird um Glykogen und gebundenes Wasser korrigiert (Abweichung der Kohlenhydrate der 3 Vortage vom Mittel, 4 g Masse je g). Andere Wassereinlagerungen werden nur durch die Trendlinie geglättet."));
+ const m=$("bm").value,d=Object.keys(B).filter(x=>B[x][m]!=null).sort(),c=$("bchart");c.textContent="";
+ if(!d.length){c.textContent="Noch keine Einträge.";return}
+ const ys=d.map(x=>B[x][m]),lo=Math.min(...ys),hi=Math.max(...ys),a=day(d[0]),z=day(d.at(-1));
+ const X=x=>z>a?40+(day(x)-a)/(z-a)*270:175,Y=v=>hi==lo?80:140-(v-lo)/(hi-lo)*120;
+ c.innerHTML=`<svg viewBox="0 0 320 170" role="img" aria-label="Verlauf"><polyline fill="none" stroke="var(--blue)" stroke-width="2.5" points="${d.map((x,i)=>X(x)+","+Y(ys[i])).join(" ")}"/>${d.map((x,i)=>`<circle cx="${X(x)}" cy="${Y(ys[i])}" r="3" fill="var(--blue)"/>`).join("")}<text x="0" y="${Y(hi)+4}">${fmt(hi)}</text>${hi>lo?`<text x="0" y="${Y(lo)+4}">${fmt(lo)}</text>`:""}<text x="40" y="165">${de(d[0])}</text><text x="310" y="165" text-anchor="end">${de(d.at(-1))}</text></svg>`;
+}
+const fill=()=>KEYS.forEach(k=>$("b_"+k).value=B[$("bd").value]?.[k]??"");
+$("bd").value=$("bis").value=$("date").value;
+$("von").value=new Date(Date.parse($("date").value)-27*864e5).toISOString().slice(0,10);
+$("bd").onchange=fill;$("von").onchange=$("bis").onchange=$("bm").onchange=body;
+$("bsave").onclick=()=>{
+ const date=$("bd").value;if(!date)return;
+ const v={};KEYS.forEach(k=>{const x=$("b_"+k).value;if(x!=="")v[k]=+x});
+ const next={...B};if(Object.keys(v).length)next[date]=v;else delete next[date];
+ try{localStorage.setItem("body",JSON.stringify(next));B=next;body();$("msg").textContent="Gespeichert."}
+ catch(e){$("msg").textContent="Speichern fehlgeschlagen."}
+ $("msg").scrollIntoView();
+};
+fill();body();
 function start(){ready=true;$("save").disabled=false;render()}
 function local(){try{S=JSON.parse(localStorage.getItem("log"))||[]}catch(e){}$("msg").textContent="Daten werden nur in diesem Browser gespeichert.";start()}
 (async()=>{
