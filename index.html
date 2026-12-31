@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trainingstagebuch</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#1d5fd1">
+<meta name="claude:search" content="Trainingstagebuch für das Handy mit einem Upper, Lower, Push, Pull, Legs Plan. Man trägt Gewicht und Wiederholungen je Satz ein und sieht Kennzahlen und eine Verlaufsgrafik je Übung. Auch bekannt als Workout Log oder Gym Tracker.">
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#14202b;--mute:#5d6b78;--line:#d5dce3;--blue:#1d5fd1;--red:#c22f35;box-sizing:border-box;color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10161d;--card:#1a232d;--ink:#e8eef4;--mute:#93a2b1;--line:#2d3a47;--blue:#6ea2ff;--red:#ff7a7f;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#10161d;--card:#1a232d;--ink:#e8eef4;--mute:#93a2b1;--line:#2d3a47;--blue:#6ea2ff;--red:#ff7a7f;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Barlow,system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:14px}
+h1,h2,.big{font-family:'Barlow Condensed',sans-serif;margin:0}h1{font-size:30px}h2{font-size:21px}
+nav{display:flex;margin:10px 0;border-bottom:2px solid var(--line)}
+nav button{flex:1;background:none;border:0;border-bottom:4px solid transparent;border-radius:0}
+nav button.on{border-color:var(--blue);color:var(--blue)}
+button,select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px;min-width:0}
+button{font-weight:600}select,.full{width:100%;margin-bottom:8px}
+.primary{background:var(--blue);color:var(--bg);border:0}
+section{background:var(--card);border-radius:10px;padding:12px;margin-bottom:10px}
+.row{display:grid;grid-template-columns:24px 1fr 1fr 40px;gap:6px;align-items:center;margin-top:6px}
+.row input{background:var(--bg);width:100%}
+small{color:var(--mute);display:block}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.kpis section{margin:0}.big{font-size:30px}
+svg{width:100%;height:auto}svg text{fill:var(--mute);font-size:11px}
+</style></head><body><main>
+<h1>Trainingstagebuch</h1>
+<nav><button data-t="log" class="on">Eintragen</button><button data-t="prog">Progress</button><button data-t="hist">Verlauf</button></nav>
+<small id="msg">Lade Daten …</small>
+<div id="log">
+<select id="day" aria-label="Trainingstag"></select>
+<input id="date" type="date" class="full" aria-label="Datum">
+<div id="ex"></div>
+<button id="save" class="primary full" disabled>Training speichern</button>
+</div>
+<div id="prog" hidden>
+<select id="pick" aria-label="Übung"></select>
+<select id="metric" aria-label="Kennzahl"><option value="e">Geschätztes 1RM (kg)</option><option value="v">Volumen (kg)</option><option value="m">Höchstes Gewicht (kg)</option><option value="r">Wiederholungen gesamt</option></select>
+<div id="kpi" class="kpis"></div>
+<section id="chart"></section>
+</div>
+<div id="hist" hidden></div>
+</main>
+<script>
+const P={
+"Upper":"Horizontale Brustpresse:3:6–10,Latzug:3:8–12,Schrägbankdrücken Kurzhantel:2:8–12,Kabelrudern sitzend:3:8–12,Seitheben Maschine:3:12–20,Trizepsdrücken Kabel:2:10–15,Kurzhantel-Curls:2:10–15",
+"Lower":"Kniebeuge:3:6–10,Rumänisches Kreuzheben:3:6–10,Beinpresse:2:10–15,Beinbeuger:3:10–15,Wadenheben stehend:4:10–15,Kabel-Crunch:3:10–15",
+"Push":"Incline Chest Press:3:8–12,Schulterpresse Maschine:3:8–12,Butterfly:2:10–15,Seitheben Kabel:3:12–20,Trizeps Overhead Kabel:3:10–15",
+"Pull":"Klimmzüge:3:6–10,Rudern mit Brustauflage:3:8–12,Latzug enger Griff:2:10–12,Reverse Butterfly:3:12–20,Schrägbank-Curls:3:8–12,Hammer-Curls:2:10–15",
+"Legs":"Hip Thrust:3:8–12,Hackenschmidt oder Beinpresse:3:8–12,Bulgarian Split Squat:2:8–12,Beinstrecker:3:10–15,Beinbeuger:3:10–15,Wadenheben sitzend:3:12–20"};
+const $=i=>document.getElementById(i);
+const el=(t,txt,cls)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e};
+const fmt=n=>(Math.round(n*10)/10).toLocaleString("de-DE");
+const de=d=>d.split("-").reverse().join(".");
+let S=[],col=null,ready=false,dirty=false;
+const now=new Date();
+$("date").value=new Date(now-now.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+Object.keys(P).forEach(d=>$("day").add(new Option(d)));
+[...new Set(Object.values(P).flatMap(s=>s.split(",").map(x=>x.split(":")[0])))].forEach(n=>$("pick").add(new Option(n)));
+const key=()=>$("date").value+"_"+$("day").value;
+
+function addRow(box,s={}){
+ const r=el("div",null,"row");r.append(el("span",box.querySelectorAll(".row").length+1));
+ for(const [k,ph] of [["w","kg"],["r","Wdh."]]){const i=el("input");i.type="number";i.min=0;i.step=k=="w"?"0.25":"1";i.inputMode="decimal";i.placeholder=ph;i.ariaLabel=ph;i.dataset.k=k;i.value=s[k]??"";i.oninput=()=>dirty=true;r.append(i)}
+ const x=el("button","×");x.ariaLabel="Satz löschen";x.onclick=()=>{r.remove();dirty=true;box.querySelectorAll(".row span").forEach((n,i)=>n.textContent=i+1)};
+ r.append(x);box.insertBefore(r,box.lastChild);
+}
+function form(){
+ dirty=false;$("ex").textContent="";
+ const cur=S.find(s=>s.id==key());
+ for(const item of P[$("day").value].split(",")){
+  const [name,n,range]=item.split(":"),box=el("section");box.dataset.n=name;
+  box.append(el("h2",name),el("small",n+" Sätze, "+range+" Wdh."));
+  const last=S.filter(s=>s.date<$("date").value&&s.ex[name]).pop();
+  if(last)box.append(el("small","Zuletzt: "+last.ex[name].map(s=>fmt(s.w)+" kg × "+s.r).join(", ")));
+  const add=el("button","Satz hinzufügen");box.append(add);add.style.marginTop="8px";add.onclick=()=>addRow(box);
+  const have=cur?.ex[name]||[];
+  for(let i=0;i<(have.length||+n);i++)addRow(box,have[i]);
+  $("ex").append(box);
+ }
+}
+function stats(sets){return{e:Math.max(...sets.map(s=>s.w*(1+s.r/30))),v:sets.reduce((a,s)=>a+s.w*s.r,0),m:Math.max(...sets.map(s=>s.w)),r:sets.reduce((a,s)=>a+s.r,0)}}
+function progress(){
+ const name=$("pick").value,m=$("metric").value;
+ const d=S.filter(s=>s.ex[name]).map(s=>({date:s.date,y:stats(s.ex[name])[m]}));
+ $("kpi").textContent="";$("chart").textContent="";
+ const week=new Date(Date.now()-7*864e5).toISOString().slice(0,10);
+ const last=d.at(-1),prev=d.at(-2),first=d[0];
+ const diff=b=>last&&b&&b.y?(last.y>=b.y?"+":"")+fmt((last.y/b.y-1)*100)+" %":"–";
+ for(const [l,v] of [["Aktuell",last?fmt(last.y):"–"],["Bestwert",d.length?fmt(Math.max(...d.map(p=>p.y))):"–"],["Zum letzten Mal",diff(prev)],["Seit Beginn",diff(first)],["Trainings in 7 Tagen",S.filter(s=>s.date>week).length],["Sätze in 7 Tagen",S.filter(s=>s.date>week).reduce((a,s)=>a+Object.values(s.ex).flat().length,0)]]){
+  const c=el("section");c.append(el("small",l),el("div",v,"big"));$("kpi").append(c)}
+ if(!d.length){$("chart").textContent="Noch keine Einträge für diese Übung.";return}
+ const ys=d.map(p=>p.y),lo=Math.min(...ys),hi=Math.max(...ys),span=hi-lo||1;
+ const X=i=>d.length>1?40+i*270/(d.length-1):175,Y=v=>hi==lo?80:140-(v-lo)/span*120;
+ $("chart").innerHTML=`<svg viewBox="0 0 320 170" role="img" aria-label="Verlauf"><polyline fill="none" stroke="var(--blue)" stroke-width="2.5" points="${d.map((p,i)=>X(i)+","+Y(p.y)).join(" ")}"/>${d.map((p,i)=>`<circle cx="${X(i)}" cy="${Y(p.y)}" r="4" fill="var(--blue)"/>`).join("")}<text x="0" y="${Y(hi)+4}">${fmt(hi)}</text>${hi>lo?`<text x="0" y="${Y(lo)+4}">${fmt(lo)}</text>`:""}<text x="40" y="165">${de(first.date)}</text><text x="310" y="165" text-anchor="end">${de(last.date)}</text></svg>`;
+}
+function history(){
+ $("hist").textContent="";
+ if(!S.length)$("hist").textContent="Noch keine Trainings gespeichert.";
+ for(const s of [...S].reverse()){
+  const c=el("section");c.append(el("h2",de(s.date)+", "+s.day));
+  for(const [n,sets] of Object.entries(s.ex))c.append(el("small",n+": "+sets.map(x=>fmt(x.w)+" × "+x.r).join(", ")));
+  const b=el("button","Löschen");b.style.color="var(--red)";
+  b.onclick=async()=>{if(b.textContent=="Löschen"){b.textContent="Wirklich löschen?";return}
+   try{if(col)await col.doc(s.id).delete();else store(S.filter(x=>x.id!=s.id));S=S.filter(x=>x.id!=s.id);render()}catch(e){$("msg").textContent="Löschen fehlgeschlagen."}};
+  c.append(b);$("hist").append(c);
+ }
+}
+function store(a){localStorage.setItem("log",JSON.stringify(a))}
+function render(){S.sort((a,b)=>a.id.localeCompare(b.id));if(!dirty)form();progress();history()}
+$("day").onchange=$("date").onchange=form;
+$("pick").onchange=$("metric").onchange=progress;
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{for(const t of ["log","prog","hist"])$(t).hidden=t!=b.dataset.t;document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x==b));$("msg").textContent=ready?"":"Lade Daten …"});
+$("save").onclick=async()=>{
+ const ex={};
+ for(const box of $("ex").children){
+  const sets=[...box.querySelectorAll(".row")].map(r=>{const [w,n]=r.querySelectorAll("input");return{w:w.value===""?null:+w.value,r:+n.value}}).filter(s=>s.w!==null&&s.r>0);
+  if(sets.length)ex[box.dataset.n]=sets;
+ }
+ if(!Object.keys(ex).length){$("msg").textContent="Trag mindestens einen Satz mit kg und Wiederholungen ein.";$("msg").scrollIntoView();return}
+ const s={id:key(),date:$("date").value,day:$("day").value,ex};
+ const next=S.filter(x=>x.id!=s.id).concat(s);
+ try{if(col)await col.doc(s.id).set({date:s.date,day:s.day,ex});else store(next);
+  S=next;dirty=false;render();$("msg").textContent="Gespeichert.";}
+ catch(e){$("msg").textContent="Speichern fehlgeschlagen. Bitte erneut versuchen."}
+ $("msg").scrollIntoView();
+};
+function start(){ready=true;$("save").disabled=false;render()}
+function local(){try{S=JSON.parse(localStorage.getItem("log"))||[]}catch(e){}$("msg").textContent="Daten werden nur in diesem Browser gespeichert.";start()}
+(async()=>{
+ form();
+ try{
+  const db=window.claude&&await claude.use("db"),user=db&&await claude.use("user"),id=user&&await user.id();
+  if(!id)return local();
+  col=db.collection("data/users/"+id);
+  col.onSnapshot(q=>{S=q.docs.map(d=>({id:d.id,...d.data()}));if(!ready)$("msg").textContent="";start()},()=>{$("msg").textContent="Daten konnten nicht geladen werden. Bitte neu öffnen."});
+ }catch(e){local()}
+})();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+</script></body></html>
